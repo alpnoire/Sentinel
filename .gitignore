@@ -25,3 +25,16 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+build/
+*.log
+.vscode/
+.idea/

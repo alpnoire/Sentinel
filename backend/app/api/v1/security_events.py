@@ -1,0 +1,58 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.db.database import get_db
+from backend.app.db.models import SecurityEvent
+from backend.app.schemas.security_event import SecurityEventCreate, SecurityEventRead
+from backend.app.services.detection_engine import evaluate_event
+
+router = APIRouter()
+
+
+@router.post(
+    "/events",
+    response_model=SecurityEventRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_security_event(
+    payload: SecurityEventCreate,
+    db: Session = Depends(get_db),
+):
+    event = SecurityEvent(**payload.model_dump())
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+
+    # Run deterministic detection rules immediately after persisting the event.
+    evaluate_event(db, event)
+    return event
+
+
+@router.get("/events", response_model=list[SecurityEventRead])
+def list_security_events(
+    severity: str | None = Query(
+        default=None,
+        pattern="^(low|medium|high|critical)$",
+    ),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    statement = select(SecurityEvent)
+    if severity:
+        statement = statement.where(SecurityEvent.severity == severity)
+    statement = (
+        statement.order_by(SecurityEvent.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(db.scalars(statement).all())
+
+
+@router.get("/events/{event_id}", response_model=SecurityEventRead)
+def get_security_event(event_id: int, db: Session = Depends(get_db)):
+    event = db.get(SecurityEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Security event not found")
+    return event
