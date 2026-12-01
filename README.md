@@ -2,7 +2,7 @@
 
 Sentinel X is the backend foundation for an AI-assisted cybersecurity monitoring platform. This repository currently provides a FastAPI service, PostgreSQL persistence for security events, Redis connectivity utilities, and database migrations.
 
-> Current scope: event ingestion and retrieval are implemented. Automated threat detection, AI/ML classification, alert delivery, user authentication, and a management dashboard are not implemented yet.
+> Current scope: authenticated event ingestion, role-based API access, Redis-backed rate limiting, deterministic threat detection, and alert management are implemented. AI/ML classification and a management dashboard are planned.
 
 ## Features
 
@@ -11,6 +11,8 @@ Sentinel X is the backend foundation for an AI-assisted cybersecurity monitoring
 - Alembic migration for the `security_events` table.
 - Redis client utility for future caching and queue-based processing.
 - Input validation for event severity and IP addresses.
+- API-key authentication with admin, analyst, and ingest roles.
+- Redis-backed per-key rate limiting.
 - Docker Compose services bound to localhost.
 - Automated API tests using an isolated SQLite test database.
 
@@ -56,7 +58,7 @@ Sentinel X is the backend foundation for an AI-assisted cybersecurity monitoring
    uvicorn backend.app.main:app --reload
    ```
 
-The API is available at http://127.0.0.1:8000. Interactive documentation is at http://127.0.0.1:8000/docs.
+The API is available at http://127.0.0.1:8000. Interactive documentation is at http://127.0.0.1:8000/docs. Use the **Authorize** button in Swagger UI and provide the `X-API-Key` value from your local `.env` file.
 
 ## API
 
@@ -69,6 +71,10 @@ All versioned routes use the `/api/v1` prefix.
 | POST | `/api/v1/events` | Ingest a security event |
 | GET | `/api/v1/events` | List events, optionally filtered by severity |
 | GET | `/api/v1/events/{event_id}` | Retrieve one event |
+| GET | `/api/v1/detections/rules` | List detection rules |
+| GET | `/api/v1/detections/alerts` | List alerts |
+| GET | `/api/v1/detections/alerts/{alert_id}` | Retrieve one alert |
+| PATCH | `/api/v1/detections/alerts/{alert_id}` | Update alert status |
 
 Example event:
 
@@ -108,7 +114,10 @@ The event API tests use an isolated in-memory SQLite database and do not require
 
 - Keep secrets in the local `.env` file or a secrets manager. Never commit real credentials.
 - PostgreSQL and Redis ports are bound to `127.0.0.1` by default.
-- This API currently has no authentication or authorization. Do not expose it to the public internet or use it as a production security sensor until authentication, rate limiting, audit controls, and deployment hardening are implemented.
+- All event and detection routes require an `X-API-Key`. Three roles are supported: `admin` can ingest, read, and update alerts; `analyst` can read events, rules, and alerts; `ingest` can submit events only. The root and liveness endpoints remain public.
+- API keys are stored only in the local `.env` file. The repository contains placeholders in `.env.example`; never commit real keys. Rotate a key by replacing its value in `.env` and restarting the API.
+- Redis enforces a configurable per-key limit (`API_RATE_LIMIT_PER_MINUTE`, default 120 requests per minute). If Redis is unavailable, authenticated API requests fail closed with HTTP 503 rather than bypassing rate limiting.
+- This is a development security baseline, not production certification. Before public deployment, add TLS, durable audit logging, key revocation/rotation workflow, monitoring, backups, and deployment hardening. Keep the API bound to trusted interfaces.
 - The health endpoint currently checks application liveness, not database or Redis readiness.
 
 ## Roadmap
@@ -155,3 +164,22 @@ Run tests without Docker:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+
+## Authentication and authorization (v0.3)
+
+Set three independent, high-entropy values in `.env`:
+
+- `SENTINEL_ADMIN_API_KEY`
+- `SENTINEL_ANALYST_API_KEY`
+- `SENTINEL_INGEST_API_KEY`
+
+The local development `.env` has been provisioned with unique random values. Do not paste these values into source code, screenshots, issue trackers, or Git. Swagger UI accepts the key through its **Authorize** dialog. API clients send it as `X-API-Key`.
+
+| Role | Submit events | Read events/rules/alerts | Change alert status |
+| --- | --- | --- | --- |
+| `admin` | Yes | Yes | Yes |
+| `analyst` | No | Yes | No |
+| `ingest` | Yes | No | No |
+
+Redis applies a fixed 60-second per-key counter. The default limit is 120 requests per minute and can be changed with `API_RATE_LIMIT_PER_MINUTE`. Missing or invalid keys receive HTTP 401; insufficient role permissions receive HTTP 403; rate-limit excess receives HTTP 429; Redis unavailability receives HTTP 503.

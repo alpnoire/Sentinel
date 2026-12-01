@@ -25,7 +25,7 @@ def test_detection_engine_creates_brute_force_alert():
 
     app.dependency_overrides[get_db] = override_get_db
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers={"X-API-Key": "test-admin-key"}) as client:
             for attempt in range(5):
                 response = client.post(
                     "/api/v1/events",
@@ -68,7 +68,7 @@ def test_direct_threat_event_creates_alert_and_can_be_resolved():
 
     app.dependency_overrides[get_db] = override_get_db
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers={"X-API-Key": "test-admin-key"}) as client:
             created = client.post(
                 "/api/v1/events",
                 json={
@@ -114,7 +114,7 @@ def test_detection_rules_endpoint_lists_active_rules():
 
     app.dependency_overrides[get_db] = override_get_db
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers={"X-API-Key": "test-admin-key"}) as client:
             response = client.get("/api/v1/detections/rules")
             assert response.status_code == 200
             assert len(response.json()["rules"]) == 3
@@ -143,7 +143,7 @@ def test_detection_engine_identifies_port_scan():
 
     app.dependency_overrides[get_db] = override_get_db
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers={"X-API-Key": "test-admin-key"}) as client:
             for port in range(8000, 8010):
                 response = client.post(
                     "/api/v1/events",
