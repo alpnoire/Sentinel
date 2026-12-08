@@ -6,5 +6,16 @@ alembic
 redis
 pydantic-settings
 python-dotenv
+psutil>=6.0,<8
 pytest
 httpx
+
+# Offline flow-dataset preparation and machine learning
+numpy>=1.26,<3
+pandas>=2.2,<4
+scikit-learn>=1.5,<2
+joblib>=1.4,<2
+
+# Accuracy-first model tuning
+catboost>=1.2,<2
+optuna>=4,<5

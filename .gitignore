@@ -38,3 +38,10 @@ build/
 *.log
 .vscode/
 .idea/
+# Sentinel X sensor runtime data
+sensor/data/*.jsonl
+
+# Local datasets and trained model artifacts
+datasets/
+artifacts/*
+!artifacts/.gitkeep

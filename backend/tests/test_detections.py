@@ -168,3 +168,45 @@ def test_detection_engine_identifies_port_scan():
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
+
+
+def test_generic_network_connection_events_do_not_trigger_port_scan():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app, headers={"X-API-Key": "test-admin-key"}) as client:
+            for port in range(443, 453):
+                response = client.post(
+                    "/api/v1/events",
+                    json={
+                        "event_type": "network_connection",
+                        "source_ip": "192.168.1.50",
+                        "destination_ip": "198.51.100.50",
+                        "severity": "low",
+                        "description": f"Observed ordinary connection to port {port}",
+                        "event_metadata": {"destination_port": port},
+                    },
+                )
+                assert response.status_code == 201
+
+            alerts = client.get("/api/v1/detections/alerts")
+            assert alerts.status_code == 200
+            assert all(alert["rule_id"] != "NET-001" for alert in alerts.json())
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()

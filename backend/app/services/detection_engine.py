@@ -14,7 +14,6 @@ BRUTE_FORCE_EVENT_TYPES = (
 )
 PORT_PROBE_EVENT_TYPES = (
     "connection_attempt",
-    "network_connection",
     "port_probe",
 )
 
@@ -50,16 +49,7 @@ DIRECT_THREAT_TYPES = {
 ALERT_COOLDOWN = timedelta(minutes=15)
 
 
-def _upsert_alert(
-    db: Session,
-    *,
-    rule_id: str,
-    title: str,
-    severity: str,
-    description: str,
-    event: SecurityEvent,
-    evidence: dict,
-) -> SecurityAlert:
+def _upsert_alert(db: Session, *, rule_id: str, title: str, severity: str, description: str, event: SecurityEvent, evidence: dict) -> SecurityAlert:
     now = datetime.now(timezone.utc)
     existing = db.scalar(
         select(SecurityAlert)
@@ -72,37 +62,26 @@ def _upsert_alert(
         .order_by(SecurityAlert.last_seen_at.desc())
         .limit(1)
     )
-
     if existing:
         existing.occurrence_count += 1
         existing.last_seen_at = now
         existing.event_id = event.id
         existing.evidence = evidence
-        if severity == "critical" or (
-            severity == "high" and existing.severity == "medium"
-        ):
+        if severity == "critical" or (severity == "high" and existing.severity == "medium"):
             existing.severity = severity
         return existing
 
     alert = SecurityAlert(
-        rule_id=rule_id,
-        title=title,
-        severity=severity,
-        status="open",
-        description=description,
-        source_ip=event.source_ip,
-        event_id=event.id,
-        evidence=evidence,
-        occurrence_count=1,
-        first_seen_at=now,
-        last_seen_at=now,
+        rule_id=rule_id, title=title, severity=severity, status="open",
+        description=description, source_ip=event.source_ip, event_id=event.id,
+        evidence=evidence, occurrence_count=1, first_seen_at=now, last_seen_at=now,
     )
     db.add(alert)
     return alert
 
 
 def evaluate_event(db: Session, event: SecurityEvent) -> list[SecurityAlert]:
-    """Evaluate a persisted event against deterministic, explainable rules."""
+    """Evaluate persisted structured events against explainable rules."""
     event_type = event.event_type.strip().lower()
     detected: list[SecurityAlert] = []
     now = datetime.now(timezone.utc)
@@ -116,23 +95,15 @@ def evaluate_event(db: Session, event: SecurityEvent) -> list[SecurityAlert]:
                 SecurityEvent.created_at >= window_start,
             )
         ) or 0
-
         if count >= 5:
-            detected.append(
-                _upsert_alert(
-                    db,
-                    rule_id="AUTH-001",
-                    title="Possible brute-force login attack",
-                    severity="high",
-                    description=(
-                        f"{count} failed authentication events from "
-                        f"{event.source_ip} within 5 minutes."
-                    ),
-                    event=event,
-                    evidence={"failed_attempts": count, "window_seconds": 300},
-                )
-            )
+            detected.append(_upsert_alert(
+                db, rule_id="AUTH-001", title="Possible brute-force login attack",
+                severity="high", description=f"{count} failed authentication events from {event.source_ip} within 5 minutes.",
+                event=event, evidence={"failed_attempts": count, "window_seconds": 300},
+            ))
 
+    # Generic host connection telemetry is deliberately excluded here. Normal
+    # browsing creates connections to many services/ports and is not a port scan.
     if event.source_ip and event_type in PORT_PROBE_EVENT_TYPES:
         window_start = now - timedelta(seconds=60)
         recent_events = db.scalars(
@@ -151,49 +122,24 @@ def evaluate_event(db: Session, event: SecurityEvent) -> list[SecurityAlert]:
                     ports.add(int(port))
                 except (TypeError, ValueError):
                     continue
-
         if len(ports) >= 10:
-            detected.append(
-                _upsert_alert(
-                    db,
-                    rule_id="NET-001",
-                    title="Possible network port scan",
-                    severity="high",
-                    description=(
-                        f"{len(ports)} distinct destination ports probed by "
-                        f"{event.source_ip} within 60 seconds."
-                    ),
-                    event=event,
-                    evidence={
-                        "distinct_ports": sorted(ports),
-                        "port_count": len(ports),
-                        "window_seconds": 60,
-                    },
-                )
-            )
+            detected.append(_upsert_alert(
+                db, rule_id="NET-001", title="Possible network port scan",
+                severity="high", description=f"{len(ports)} distinct destination ports probed by {event.source_ip} within 60 seconds.",
+                event=event, evidence={"distinct_ports": sorted(ports), "port_count": len(ports), "window_seconds": 60},
+            ))
 
     direct_rule = DIRECT_THREAT_TYPES.get(event_type)
     if direct_rule:
         rule_id, title, severity = direct_rule
-        detected.append(
-            _upsert_alert(
-                db,
-                rule_id=rule_id,
-                title=title,
-                severity=severity,
-                description=event.description,
-                event=event,
-                evidence={
-                    "reported_event_type": event.event_type,
-                    "reported_severity": event.severity,
-                    "metadata": event.event_metadata or {},
-                },
-            )
-        )
+        detected.append(_upsert_alert(
+            db, rule_id=rule_id, title=title, severity=severity,
+            description=event.description, event=event,
+            evidence={"reported_event_type": event.event_type, "reported_severity": event.severity, "metadata": event.event_metadata or {}},
+        ))
 
     if detected:
         db.commit()
         for alert in detected:
             db.refresh(alert)
-
     return detected
