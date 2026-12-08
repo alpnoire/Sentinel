@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 
 import psutil
 
+SENSOR_VERSION = "0.2.0"
+
 
 @dataclass(frozen=True)
 class Connection:
@@ -25,10 +27,7 @@ def _address(value):
 
 
 def collect_connections() -> list[Connection]:
-    """Return externally-addressed TCP/UDP connections visible to this process.
-
-    Passive observation only: this collector never probes or changes traffic.
-    """
+    """Return externally-addressed TCP/UDP connections visible to this process."""
     observed = []
     try:
         connections = psutil.net_connections(kind="inet")
@@ -71,7 +70,7 @@ def collect_connections() -> list[Connection]:
             ),
             "event_metadata": {
                 "sensor": "sentinel-x-host-sensor",
-                "sensor_version": "0.1.1",
+                "sensor_version": SENSOR_VERSION,
                 "hostname": socket.gethostname(),
                 "pid": conn.pid,
                 "process_name": process_name,

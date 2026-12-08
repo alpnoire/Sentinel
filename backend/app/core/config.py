@@ -3,7 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     APP_NAME: str = "Sentinel X"
-    APP_VERSION: str = "0.3.0"
+    APP_VERSION: str = "0.8.0"
     ENVIRONMENT: str = "development"
     API_V1_PREFIX: str = "/api/v1"
 
@@ -22,10 +22,7 @@ class Settings(BaseSettings):
     SENTINEL_INGEST_API_KEY: str | None = None
     API_RATE_LIMIT_PER_MINUTE: int = 120
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @property
     def DATABASE_URL(self) -> str:

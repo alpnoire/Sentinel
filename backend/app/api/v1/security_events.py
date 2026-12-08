@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -7,8 +7,18 @@ from backend.app.db.database import get_db
 from backend.app.db.models import SecurityEvent
 from backend.app.schemas.security_event import SecurityEventCreate, SecurityEventRead
 from backend.app.services.detection_engine import evaluate_event
+from backend.app.services.sensor_auth import verify_sensor_signature
 
 router = APIRouter()
+
+
+def _store_event(payload: SecurityEventCreate, db: Session):
+    event = SecurityEvent(**payload.model_dump())
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    evaluate_event(db, event)
+    return event
 
 
 @router.post(
@@ -21,12 +31,21 @@ def create_security_event(
     payload: SecurityEventCreate,
     db: Session = Depends(get_db),
 ):
-    event = SecurityEvent(**payload.model_dump())
-    db.add(event)
-    db.commit()
-    db.refresh(event)
-    evaluate_event(db, event)
-    return event
+    return _store_event(payload, db)
+
+
+@router.post(
+    "/events/sensor",
+    response_model=SecurityEventRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_ingest), Depends(verify_sensor_signature)],
+)
+def create_signed_sensor_event(
+    payload: SecurityEventCreate,
+    db: Session = Depends(get_db),
+):
+    """Accept host-sensor telemetry only when its HMAC signature is valid and fresh."""
+    return _store_event(payload, db)
 
 
 @router.get(
@@ -43,11 +62,7 @@ def list_security_events(
     statement = select(SecurityEvent)
     if severity:
         statement = statement.where(SecurityEvent.severity == severity)
-    statement = (
-        statement.order_by(SecurityEvent.created_at.desc())
-        .offset(offset)
-        .limit(limit)
-    )
+    statement = statement.order_by(SecurityEvent.created_at.desc()).offset(offset).limit(limit)
     return list(db.scalars(statement).all())
 
 

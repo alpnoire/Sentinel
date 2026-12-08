@@ -315,3 +315,13 @@ CICIDS2017 still has important limitations: a few attack families have very smal
 
 
 See [`docs/ML_MODEL_CARD.md`](docs/ML_MODEL_CARD.md) for the model's intended use, evaluation design, operational safeguards, and known limitations. The `ml.predict` command supports both the original baseline bundle and the accuracy-first CatBoost bundle.
+## Signed sensor ingestion (v0.8)
+
+The host sensor now sends telemetry through a dedicated signed endpoint, `POST /api/v1/events/sensor`. Each delivery uses HMAC-SHA256 with the ingest API key and covers the exact JSON body, a timestamp, and a fresh nonce. The API rejects invalid signatures, requests older than five minutes, and previously used nonces. Redis reserves accepted nonces for ten minutes; if Redis is unavailable, sensor ingestion fails closed.
+
+The sensor creates a new signature for every send attempt, including events replayed from its offline JSONL spool. Existing trusted integrations can continue using `POST /api/v1/events`. HMAC protects integrity and authenticity but does not encrypt data, so use HTTPS outside localhost.
+
+See [docs/SENSOR_INGESTION_V0.8.md](docs/SENSOR_INGESTION_V0.8.md) for the protocol details and security boundary.
+
+
+The signed sensor endpoint is separate from the general event-ingestion route. Host sensor v0.2.0 uses this signed endpoint automatically; no manual signing step is required.

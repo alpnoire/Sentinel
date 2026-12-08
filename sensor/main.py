@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from sensor.collector import collect_connections
+from sensor.collector import SENSOR_VERSION, collect_connections
 from sensor.transport import EventTransport
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -36,7 +36,7 @@ def main():
     spool = PROJECT_ROOT / "sensor" / "data" / "pending_events.jsonl"
     transport = EventTransport(args.api_url, api_key, spool) if not args.no_send else None
     previous = set()
-    print("Sentinel X Host Sensor 0.1.1 | passive monitoring | Ctrl+C to stop")
+    print(f"Sentinel X Host Sensor {SENSOR_VERSION} | signed passive monitoring | Ctrl+C to stop")
 
     try:
         while True:
@@ -60,7 +60,7 @@ def main():
                         elif result == "retry":
                             print(f"[queued] API unavailable; saved {label}")
                         else:
-                            print(f"[rejected] API refused {label}; inspect the API response and credentials.")
+                            print(f"[rejected] API refused {label}; inspect API response and credentials.")
                 previous = active
                 if args.once:
                     print(f"Snapshot complete: {len(current)} visible connection(s), {len(new_items)} new event(s).")
@@ -73,7 +73,7 @@ def main():
                 break
             time.sleep(args.interval)
     except KeyboardInterrupt:
-        print("\\nSensor stopped cleanly.")
+        print("\nSensor stopped cleanly.")
 
 
 if __name__ == "__main__":
